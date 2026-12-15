@@ -6,6 +6,26 @@
 
 默认开箱适配 **万象拼音（`wanxiang`）+ 语法模型**，核心迁移、沙盒检测与多端同步流程均支持通过 `--schema` 等参数适配其他 Rime 拼音方案（如 **雾凇拼音 `rime-ice`**、白霜、朙月拼音等）。
 
+## 让 AI Agent 帮你一键完成（推荐）
+
+这套流程涉及环境安装、几百到几千条词库的语义清洗、沙盒候选回归审查和 Git 同步绑定，**最适合直接交给 Coding Agent（Claude Code / Codex / OpenCode / omp 等）端到端执行**。克隆本仓库或直接把仓库地址贴给 Agent，复制下面对应的提示词即可：
+
+**场景 A：Windows 首次从微软拼音迁移 + 搭建多端同步**
+
+```text
+请阅读 https://github.com/Yongzhaooo/mspinyin-to-rime-sync 的 README 和脚本，帮我在这台电脑上完成以下工作：
+1. 安装小狼毫 + 万象拼音与语法模型（如需 UAC 管理员权限请提示我）；
+2. 用 mspy/extract_udl.py 提取本机微软拼音自学习词库，由你按「保留真实词、专有名词和完整常用短语，丢弃错别字、乱码和半截话」的标准逐条清洗，并用 build_dict.py 编译挂载；
+3. 解码本机 ChsPinyinIH.dat，用 build_habits.py 生成候选后，跑 mspy/eval_sandbox.py diff 在沙盒中对比全部全拼前六项候选，由你审查 fuzzy_hijacks.txt 和 same_swaps.txt，筛掉模糊音/纠错抢首位和明显劣质替换，再用 eval_sandbox.py apply 合入正式 userdb 并抽测验证；
+4. 帮我初始化一个私有 Git 同步仓（不要把个人词库提交到公开仓），用 sync/rime_sync.py init 绑定本机并跑通第一次双向同步。
+```
+
+**场景 B：其他电脑（Windows / macOS / Linux）一键接入同步**
+
+```text
+请阅读 https://github.com/Yongzhaooo/mspinyin-to-rime-sync 的 README，用 install/ 脚本在这台电脑安装万象拼音并加载我的私有同步仓 <你的私有 rime-sync 仓库地址>，再用 sync/rime_sync.py init（machine-id 用 <本机名称>）绑定后跑通一次 sync --deploy-configs，并验证输入法已切换到万象方案。
+```
+
 ## 核心能力
 
 1. **微软拼音无损迁移 + `librime` 沙盒防污染**：
