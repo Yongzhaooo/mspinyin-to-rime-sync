@@ -1,4 +1,4 @@
-"""Focused unit tests for rime-wanxiang-kit."""
+"""Focused unit tests for mspinyin-to-rime-sync."""
 import struct
 import sys
 from pathlib import Path
@@ -90,3 +90,9 @@ def test_patch_installation_yaml_preserves_other_keys(tmp_path):
     assert data["installation_id"] == "win-work"
     assert data["sync_dir"] == sync_dir.resolve().as_posix()
     assert "\\" not in data["sync_dir"]
+
+
+def test_build_habits_supports_custom_schema_db_name(tmp_path):
+    snap = tmp_path / "rime_ice.userdb.txt"
+    snap.write_text("# Rime user dictionary\n#@/db_name\trime_ice\n#@/db_type\tuserdb\nni hao \t你好\tc=2 d=2 t=1\n", encoding="utf-8")
+    assert build_habits.existing_words(snap, db_name="rime_ice") == {"你好"}

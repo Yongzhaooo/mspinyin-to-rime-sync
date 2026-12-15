@@ -27,30 +27,29 @@ def read_history(path):
     return {word: level for word, (_, level) in latest.items()}
 
 
-def existing_words(snapshot):
+def existing_words(snapshot, db_name="wanxiang"):
     # 同步快照是「编码、词、元数据」，包括已删除的词。普通导出会遗漏删除记录。
     lines = Path(snapshot).read_text(encoding="utf-8-sig").splitlines()
-    if "#@/db_name\twanxiang" not in lines or "#@/db_type\tuserdb" not in lines:
-        raise ValueError("需要万象同步生成的 wanxiang.userdb.txt 快照")
+    if f"#@/db_name\t{db_name}" not in lines or "#@/db_type\tuserdb" not in lines:
+        raise ValueError(f"需要 Rime 同步生成的 {db_name}.userdb.txt 快照")
     words = set()
     for line in lines:
         if line and not line.startswith("#"):
             code, word, metadata = line.split("\t")
             if not code.strip() or not word or not metadata.startswith("c="):
-                raise ValueError("万象快照记录格式不符")
+                raise ValueError("userdb 快照记录格式不符")
             words.add(word)
     return words
 
 
-def readings(rime, history):
+def readings(rime, history, schema_name="wanxiang"):
     rime = Path(rime)
-    schema = yaml.safe_load((rime / "build/wanxiang.schema.yaml").read_text(encoding="utf-8"))
+    schema = yaml.safe_load((rime / f"build/{schema_name}.schema.yaml").read_text(encoding="utf-8"))
     translator = schema["translator"]
-    if translator["dictionary"] != "wanxiang" or translator["user_dict"] != "wanxiang":
-        raise ValueError("当前方案的主词典或用户库不匹配")
-    base = yaml.safe_load((rime / "wanxiang.dict.yaml").read_text(encoding="utf-8"))
+    dict_name = translator["dictionary"]
+    base = yaml.safe_load((rime / f"{dict_name}.dict.yaml").read_text(encoding="utf-8"))
     codes = defaultdict(set)
-    for table in base["import_tables"] + translator.get("packs", []):
+    for table in base.get("import_tables", []) + translator.get("packs", []):
         path = (rime / f"{table}.dict.yaml").resolve()
         if not path.is_relative_to(rime.resolve()):
             raise ValueError("词表路径超出 Rime 目录")
@@ -87,13 +86,16 @@ def convert(history, existing, codes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path)
-    parser.add_argument("snapshot", type=Path, help="现有 wanxiang.userdb.txt 快照；全新安装可传空快照")
+    parser.add_argument("snapshot", type=Path, help="现有 <user_dict>.userdb.txt 快照；全新安装可传空快照")
     parser.add_argument("output", type=Path)
     parser.add_argument("--rime", type=Path, default=Path(os.environ.get("APPDATA", ".")) / "Rime")
+    parser.add_argument("--schema", default="wanxiang", help="目标 Rime 方案名（默认 wanxiang，可改为 rime_ice 等）")
+    parser.add_argument("--user-dict", default=None, help="目标用户词库名（默认与 --schema 同名）")
     args = parser.parse_args()
+    db_name = args.user_dict or args.schema
     history = read_history(args.csv)
-    existing = existing_words(args.snapshot)
-    rows, skipped = convert(history, existing, readings(args.rime, history))
+    existing = existing_words(args.snapshot, db_name=db_name)
+    rows, skipped = convert(history, existing, readings(args.rime, history, schema_name=args.schema))
     print(f"去重后 {len(history)} 词，待导入 {len(rows)} 词，跳过 {dict(skipped)}")
     if rows:
         with args.output.open("x", encoding="utf-8", newline="\n") as dest:
