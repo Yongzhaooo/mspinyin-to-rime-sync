@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+work/
+.tmp/
+*.userdb/
+*.userdb.txt
+*.csv
+*.gram
+.DS_Store
+Thumbs.db

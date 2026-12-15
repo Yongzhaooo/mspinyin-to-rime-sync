@@ -1,0 +1,7 @@
+# macOS 鼠须管外观模板
+patch:
+  style/color_scheme: google
+  style/font_point: 15
+  style/label_font_point: 13
+  style/comment_font_point: 12
+  style/candidate_list_layout: linear

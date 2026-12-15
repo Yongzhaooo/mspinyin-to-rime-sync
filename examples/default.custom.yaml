@@ -1,0 +1,4 @@
+# 方案列表只保留万象主方案；子方案由万象内部调用
+patch:
+  schema_list:
+    - schema: wanxiang

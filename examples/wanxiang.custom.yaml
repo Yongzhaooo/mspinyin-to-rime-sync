@@ -1,0 +1,22 @@
+# 万象全拼通用配置模板；更新万象时不会被覆盖
+patch:
+  speller/algebra:
+    __patch:
+      # 常见模糊音（按需注释或保留）
+      - wanxiang_algebra:/模糊音_nl
+      - wanxiang_algebra:/模糊音_en_eng
+      - wanxiang_algebra:/模糊音_in_ing
+      - wanxiang_algebra:/模糊音_c_ch
+      - wanxiang_algebra:/模糊音_z_zh
+      - wanxiang_algebra:/模糊音_s_sh
+      - wanxiang_algebra:/base/全拼
+      - wanxiang_algebra:/26jian
+
+  # 邻键纠错（不需要时改为 false 或删除）
+  translator/enable_correction: true
+
+  # 挂载自定义扩展词库（如从微软拼音迁移生成的 mspy_import.dict.yaml）
+  # translator/packs/+:
+  #   - mspy_import
+
+  menu/page_size: 6

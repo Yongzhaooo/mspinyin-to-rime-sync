@@ -1,0 +1,92 @@
+"""Focused unit tests for rime-wanxiang-kit."""
+import struct
+import sys
+from pathlib import Path
+
+KIT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(KIT_ROOT / "mspy"))
+sys.path.insert(0, str(KIT_ROOT / "sync"))
+
+import build_habits
+import eval_sandbox
+import extract_udl
+import rime_sync
+
+
+def test_read_udl_and_keep(tmp_path):
+    # Construct a minimal valid ChsPinyinUDL.dat with 3 entries
+    header = bytearray(0x2400)
+    header[0:12] = extract_udl.MAGIC
+    struct.pack_into("<i", header, 12, 3)
+
+    def make_rec(word: str) -> bytes:
+        rec = bytearray(60)
+        rec[10] = len(word)
+        raw = word.encode("utf-16-le")
+        rec[12:12 + len(raw)] = raw
+        return bytes(rec)
+
+    udl_path = tmp_path / "ChsPinyinUDL.dat"
+    udl_path.write_bytes(bytes(header) + make_rec("部署上线") + make_rec("我的") + make_rec("已有词"))
+    words = list(extract_udl.read_udl(udl_path))
+    assert words == ["部署上线", "我的", "已有词"]
+
+    known = {"已有词"}
+    kept = [w for w in words if extract_udl.keep(w, known)]
+    assert kept == ["部署上线"]
+
+
+def test_to_keys_handles_tones_and_umlaut():
+    assert eval_sandbox.to_keys("bù shǔ shàng xiàn") == "bushushangxian"
+    assert eval_sandbox.to_keys("lǜ sè") == "lvse"
+    assert eval_sandbox.to_keys("nǚ ér") == "nver"
+
+
+def test_analyze_diff_detects_fuzzy_hijack_and_same_swap():
+    rows = [
+        ("一斤", "yì jīn", 4, "yijin"),
+        ("报错", "bào cuò", 4, "baocuo"),
+    ]
+    base_res = {
+        "yijing": ["已经", "一经"],
+        "yijin": ["一斤", "衣襟"],
+        "baocuo": ["保修", "报错"],
+    }
+    after_res = {
+        "yijing": ["一斤", "已经"],  # fuzzy hijack: exact key of 一斤 is yijin != yijing
+        "yijin": ["一斤", "衣襟"],
+        "baocuo": ["报错", "保修"],  # same-pinyin swap
+    }
+    rep = eval_sandbox.analyze_diff(rows, base_res, after_res)
+    assert rep["base_hits"] == 1
+    assert rep["after_hits"] == 2
+    assert len(rep["fuzzy_hijacks"]) == 1
+    assert rep["fuzzy_hijacks"][0][:3] == ("yijing", "已经", "一斤")
+    assert len(rep["same_swaps"]) == 1
+    assert rep["same_swaps"][0][:3] == ("baocuo", "保修", "报错")
+
+
+def test_build_habits_convert_skips_expected_categories():
+    history = {"单": 4, "低频": 1, "已有": 4, "多音": 4, "未收": 4, "正常词": 3}
+    existing = {"已有"}
+    codes = {
+        "单": {"dān"},
+        "低频": {"dī pín"},
+        "已有": {"yǐ yǒu"},
+        "多音": {"duō yīn", "duō yìn"},
+        "正常词": {"zhèng cháng cí"},
+    }
+    result, skipped = build_habits.convert(history, existing, codes)
+    assert result == ["正常词\tzhèng cháng cí\t3\n"]
+    assert skipped == {"单字": 1, "最低等级": 1, "已有或已删除": 1, "多读音": 1, "未匹配": 1}
+
+
+def test_patch_installation_yaml_preserves_other_keys(tmp_path):
+    inst = tmp_path / "installation.yaml"
+    inst.write_text('distribution_name: Weasel\nrime_version: 1.13.1\n', encoding="utf-8")
+    sync_dir = tmp_path / "repo" / "sync"
+    data = rime_sync.patch_installation_yaml(inst, "win-work", sync_dir)
+    assert data["distribution_name"] == "Weasel"
+    assert data["installation_id"] == "win-work"
+    assert data["sync_dir"] == sync_dir.resolve().as_posix()
+    assert "\\" not in data["sync_dir"]
