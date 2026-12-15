@@ -64,7 +64,7 @@ def patch_installation_yaml(install_yaml: Path, machine_id: str, sync_dir: Path)
 
 
 def sync_static_assets(repo: Path, rime_dir: Path) -> list[str]:
-    """将私有仓的 config/*.yaml 和 dicts/*.dict.yaml 同步到本机 Rime 目录，返回有变更的文件名列表。"""
+    """将私有仓的 config/*.yaml、dicts/*.dict.yaml 和 lua/*.lua 同步到本机 Rime 目录，返回有变更的文件名列表。"""
     system = platform.system()
     changed = []
     cfg_dir = repo / "config"
@@ -86,6 +86,14 @@ def sync_static_assets(repo: Path, rime_dir: Path) -> list[str]:
                 if not dst.exists() or not filecmp.cmp(src, dst, shallow=False):
                     shutil.copy2(src, dst)
                     changed.append(src.name)
+    lua_dir = repo / "lua"
+    if lua_dir.is_dir():
+        for src in sorted(lua_dir.glob("*.lua")):
+            dst = rime_dir / "lua" / src.name
+            if not dst.exists() or not filecmp.cmp(src, dst, shallow=False):
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+                changed.append(f"lua/{src.name}")
     return changed
 
 

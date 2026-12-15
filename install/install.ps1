@@ -65,6 +65,11 @@ if ($ConfigDir) {
             }
         }
     }
+    $luaSrc = Join-Path $ConfigDir 'lua'
+    if (Test-Path $luaSrc) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $rime 'lua') | Out-Null
+        Get-ChildItem $luaSrc -Filter '*.lua' | Copy-Item -Destination (Join-Path $rime 'lua') -Force
+    }
 }
 
 # 6. 部署（必须直接传递 /deploy，避免 Git Bash 路径改写）

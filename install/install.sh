@@ -100,6 +100,13 @@ if [[ -n "$CONFIG_DIR" ]]; then
       done
     fi
   done
+  if [[ -d "$CONFIG_DIR/lua" ]]; then
+    mkdir -p "$RIME_DIR/lua"
+    for f in "$CONFIG_DIR/lua"/*.lua; do
+      [[ -f "$f" ]] || continue
+      cp -f "$f" "$RIME_DIR/lua/"
+    done
+  fi
 fi
 
 # 6. 清理 build 并触发重新部署

@@ -92,6 +92,16 @@ def test_patch_installation_yaml_preserves_other_keys(tmp_path):
     assert "\\" not in data["sync_dir"]
 
 
+def test_sync_static_assets_copies_lua(tmp_path):
+    repo, rime = tmp_path / "repo", tmp_path / "rime"
+    (repo / "lua").mkdir(parents=True)
+    (repo / "lua" / "slash_direct.lua").write_text("return 1\n", encoding="utf-8")
+    rime.mkdir()
+    assert rime_sync.sync_static_assets(repo, rime) == ["lua/slash_direct.lua"]
+    assert (rime / "lua" / "slash_direct.lua").read_text(encoding="utf-8") == "return 1\n"
+    assert rime_sync.sync_static_assets(repo, rime) == []
+
+
 def test_build_habits_supports_custom_schema_db_name(tmp_path):
     snap = tmp_path / "rime_ice.userdb.txt"
     snap.write_text("# Rime user dictionary\n#@/db_name\trime_ice\n#@/db_type\tuserdb\nni hao \t你好\tc=2 d=2 t=1\n", encoding="utf-8")
