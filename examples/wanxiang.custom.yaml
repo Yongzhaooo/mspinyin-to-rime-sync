@@ -12,8 +12,8 @@ patch:
       - wanxiang_algebra:/base/全拼
       - wanxiang_algebra:/26jian
 
-  # 邻键纠错（不需要时改为 false 或删除）
-  translator/enable_correction: true
+  # 邻键纠错（默认关闭；与多组模糊音同时开启时容易误纠）
+  translator/enable_correction: false
 
   # 挂载自定义扩展词库（如从微软拼音迁移生成的 mspy_import.dict.yaml）
   # translator/packs/+:
