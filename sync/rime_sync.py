@@ -11,14 +11,12 @@
   python sync/rime_sync.py sync --repo <私有同步仓路径> [--rime PATH] [--deploy-configs] [--no-push]
 """
 import argparse
-import ctypes
 import filecmp
 import os
 import platform
 import shutil
 import socket
 import subprocess
-import time
 from pathlib import Path
 
 import yaml
@@ -112,57 +110,8 @@ def trigger_native_sync(rime_dir: Path):
         root = find_weasel_root()
         if not root:
             raise SystemExit("未找到小狼毫安装目录")
-        server = root / "WeaselServer.exe"
-        subprocess.run([str(server), "/q"], check=False)
-        time.sleep(2)
-        try:
-            os.add_dll_directory(str(root))
-            rime = ctypes.CDLL(str(root / "rime.dll"))
-
-            class RimeTraits(ctypes.Structure):
-                _fields_ = [
-                    ("data_size", ctypes.c_int),
-                    ("shared_data_dir", ctypes.c_char_p),
-                    ("user_data_dir", ctypes.c_char_p),
-                    ("distribution_name", ctypes.c_char_p),
-                    ("distribution_code_name", ctypes.c_char_p),
-                    ("distribution_version", ctypes.c_char_p),
-                    ("app_name", ctypes.c_char_p),
-                    ("modules", ctypes.POINTER(ctypes.c_char_p)),
-                    ("min_log_level", ctypes.c_int),
-                    ("log_dir", ctypes.c_char_p),
-                    ("prebuilt_data_dir", ctypes.c_char_p),
-                    ("staging_dir", ctypes.c_char_p),
-                ]
-
-            rime.RimeSetup.argtypes = [ctypes.POINTER(RimeTraits)]
-            rime.RimeInitialize.argtypes = [ctypes.POINTER(RimeTraits)]
-            rime.RimeDeployerInitialize.argtypes = [ctypes.POINTER(RimeTraits)]
-            rime.RimeSyncUserData.restype = ctypes.c_int
-
-            log_dir = rime_dir / "_sync_logs"
-            log_dir.mkdir(exist_ok=True)
-            traits = RimeTraits()
-            traits.data_size = ctypes.sizeof(RimeTraits) - ctypes.sizeof(ctypes.c_int)
-            traits.shared_data_dir = str(root / "data").encode("utf-8")
-            traits.user_data_dir = str(rime_dir).encode("utf-8")
-            traits.distribution_name = b"Weasel"
-            traits.distribution_code_name = b"Weasel"
-            traits.distribution_version = b"0.17.4"
-            traits.app_name = b"rime.sync"
-            traits.min_log_level = 3
-            traits.log_dir = str(log_dir).encode("utf-8")
-
-            rime.RimeSetup(ctypes.byref(traits))
-            rime.RimeInitialize(ctypes.byref(traits))
-            rime.RimeDeployerInitialize(ctypes.byref(traits))
-            ok = rime.RimeSyncUserData()
-            rime.RimeFinalize()
-            shutil.rmtree(log_dir, ignore_errors=True)
-            if not ok:
-                raise RuntimeError("RimeSyncUserData 执行失败")
-        finally:
-            subprocess.Popen([str(server)])
+        # 直接由 Win32 CreateProcess 调用 WeaselDeployer /sync，避免 MSYS 改写参数
+        subprocess.run([str(root / "WeaselDeployer.exe"), "/sync"], check=True)
     elif system == "Darwin":
         subprocess.run(["/Library/Input Methods/Squirrel.app/Contents/MacOS/Squirrel", "--sync"], check=True)
     else:
@@ -238,17 +187,21 @@ def main():
         trigger_native_sync(args.rime)
         print(f"本机 Rime 同步完成（machine_id={machine_id}）")
 
-        rel_sync = f"sync/{machine_id}"
-        status = git(repo, "status", "--porcelain", "--", rel_sync).stdout.strip()
+        # 只提交 sync/<machine_id>/*.userdb.txt，不提交 Rime 顺带备份的整套静态 YAML
+        machine_dir = repo / "sync" / machine_id
+        userdb_files = sorted(p.relative_to(repo).as_posix() for p in machine_dir.glob("*.userdb.txt"))
+        if not userdb_files:
+            raise SystemExit(f"同步后未在 {machine_dir} 找到 *.userdb.txt，请检查 Rime 同步日志")
+        status = git(repo, "status", "--porcelain", "--", *userdb_files).stdout.strip()
         if status:
-            git(repo, "add", "--", rel_sync)
+            git(repo, "add", "--", *userdb_files)
             git(repo, "commit", "-m", f"sync({machine_id}): update userdb snapshot")
-            print(f"已提交 {rel_sync}")
+            print(f"已提交 {len(userdb_files)} 个快照文件（{machine_id}）")
             if not args.no_push and has_remote(repo):
                 git(repo, "push")
                 print("已推送到远端")
         else:
-            print(f"{rel_sync} 无新增变化，跳过提交")
+            print(f"sync/{machine_id}/*.userdb.txt 无新增变化，跳过提交")
 
 
 if __name__ == "__main__":
