@@ -1,7 +1,11 @@
 """Focused unit tests for mspinyin-to-rime-sync."""
 import struct
+import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
+
+import pytest
 
 KIT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(KIT_ROOT / "mspy"))
@@ -106,3 +110,39 @@ def test_build_habits_supports_custom_schema_db_name(tmp_path):
     snap = tmp_path / "rime_ice.userdb.txt"
     snap.write_text("# Rime user dictionary\n#@/db_name\trime_ice\n#@/db_type\tuserdb\nni hao \t你好\tc=2 d=2 t=1\n", encoding="utf-8")
     assert build_habits.existing_words(snap, db_name="rime_ice") == {"你好"}
+
+
+@pytest.mark.parametrize("parent", ["kwin_wayland", "systemd"])
+@pytest.mark.parametrize("sync_fails", [False, True])
+def test_linux_sync_stops_fcitx5_and_always_restores_it(monkeypatch, tmp_path, parent, sync_fails):
+    running, calls = [True], []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        out = ""
+        if cmd[0] == "pgrep":
+            out = "42" if running[0] else ""
+        elif cmd[0] == "ps":
+            out = "7" if "ppid=" in cmd else parent
+        elif cmd[0] == "kreadconfig6":
+            out = "fcitx.desktop"
+        elif cmd == ["fcitx5-remote", "-e"]:
+            running[0] = False
+        elif cmd[0] == "rime_dict_manager":
+            assert not running[0]
+            if sync_fails:
+                raise subprocess.CalledProcessError(1, cmd)
+        elif cmd == ["fcitx5", "-d"] or (cmd[0] == "kwriteconfig6" and cmd[-1]):
+            running[0] = True
+        return subprocess.CompletedProcess(cmd, 0, stdout=out)
+
+    monkeypatch.setattr(rime_sync.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(rime_sync.shutil, "which", lambda name: name)
+    monkeypatch.setattr(rime_sync.os, "getuid", lambda: 1000, raising=False)
+    monkeypatch.setattr(rime_sync.subprocess, "run", fake_run)
+    with pytest.raises(subprocess.CalledProcessError) if sync_fails else nullcontext():
+        rime_sync.trigger_native_sync(tmp_path)
+    assert running[0]
+    written = [c[-1] for c in calls if c[0] == "kwriteconfig6"]
+    assert written == (["", "fcitx.desktop"] if parent == "kwin_wayland" else [])
+    assert (["fcitx5", "-d"] in calls) == (parent != "kwin_wayland")

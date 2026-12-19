@@ -129,6 +129,8 @@ python sync/rime_sync.py init --repo /path/to/rime-sync --machine-id win-work
 python sync/rime_sync.py sync --repo /path/to/rime-sync --deploy-configs
 ```
 
+Linux 上的 fcitx5 运行时会独占主词库，同步命令会先退出它，完成后自动恢复，期间输入法短暂不可用。Plasma Wayland 下由 KWin 重新拉起，其他环境执行 `fcitx5 -d`。
+
 ## 适配其他 Rime 拼音方案
 
 本工具默认使用万象拼音（`wanxiang`），但架构与具体方案解耦，**可按需适配雾凇拼音（`rime-ice`）、白霜、朙月拼音等任意 Rime 拼音方案**：

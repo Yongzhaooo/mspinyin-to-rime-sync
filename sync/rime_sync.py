@@ -17,6 +17,8 @@ import platform
 import shutil
 import socket
 import subprocess
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import yaml
@@ -111,6 +113,57 @@ def trigger_deploy(rime_dir: Path):
             subprocess.run(["fcitx5-remote", "-r"], check=False)
 
 
+def fcitx5_pid() -> str:
+    """当前用户的 fcitx5 主进程 PID，未运行时为空串。"""
+    out = subprocess.run(["pgrep", "-o", "-x", "-u", str(os.getuid()), "fcitx5"], text=True, capture_output=True)
+    return out.stdout.strip()
+
+
+def wait_until(condition, timeout: float = 10) -> bool:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def start_fcitx5(by_kwin: bool):
+    if not by_kwin:
+        subprocess.run(["fcitx5", "-d"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
+    # Plasma Wayland 下 fcitx5 须由 KWin 拉起才有输入法连接。KWin 不会重启正常退出的
+    # 输入法，只在 InputMethod 变化时启动，所以清空后立即写回原值。
+    key = ["--file", "kwinrc", "--group", "Wayland", "--key", "InputMethod"]
+    command = subprocess.run(["kreadconfig6", *key], text=True, capture_output=True, check=True).stdout.strip()
+    if not command:
+        raise SystemExit("kwinrc 没有设置 InputMethod，请在系统设置的“虚拟键盘”里重新选择 Fcitx 5")
+    try:
+        subprocess.run(["kwriteconfig6", "--notify", *key, ""], check=True)
+    finally:
+        subprocess.run(["kwriteconfig6", "--notify", *key, command], check=True)
+
+
+@contextmanager
+def fcitx5_stopped():
+    """暂停 fcitx5：它运行时独占打开主词库，此时同步会漏掉该词库。结束或出错都会恢复。"""
+    pid = fcitx5_pid()
+    if not pid:
+        yield
+        return
+    parent = subprocess.run(["ps", "-o", "ppid=", "-p", pid], text=True, capture_output=True).stdout.strip()
+    parent_name = subprocess.run(["ps", "-o", "comm=", "-p", parent], text=True, capture_output=True).stdout.strip()
+    subprocess.run(["fcitx5-remote", "-e"], check=True)
+    if not wait_until(lambda: not fcitx5_pid()):
+        raise SystemExit("fcitx5 没有在 10 秒内退出，已放弃同步")
+    try:
+        yield
+    finally:
+        start_fcitx5(by_kwin=parent_name.startswith("kwin_wayland"))
+        if not wait_until(fcitx5_pid):
+            raise SystemExit("fcitx5 没有恢复运行，请手动启动，Plasma Wayland 下也可以注销后重新登录")
+
+
 def trigger_native_sync(rime_dir: Path):
     """触发本机 Rime 原生同步（导出本机 userdb.txt 并合入其他设备快照）。"""
     system = platform.system()
@@ -123,12 +176,10 @@ def trigger_native_sync(rime_dir: Path):
     elif system == "Darwin":
         subprocess.run(["/Library/Input Methods/Squirrel.app/Contents/MacOS/Squirrel", "--sync"], check=True)
     else:
-        if shutil.which("rime_dict_manager"):
-            subprocess.run(["rime_dict_manager", "-s"], cwd=str(rime_dir), check=True)
-            if shutil.which("fcitx5-remote"):
-                subprocess.run(["fcitx5-remote", "-r"], check=False)
-        else:
+        if not shutil.which("rime_dict_manager"):
             raise SystemExit("Linux 下需要 rime_dict_manager（通常随 librime-bin 提供）")
+        with fcitx5_stopped():
+            subprocess.run(["rime_dict_manager", "-s"], cwd=str(rime_dir), check=True)
 
 
 def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
